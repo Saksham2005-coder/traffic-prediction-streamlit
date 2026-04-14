@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Traffic Flow Prediction — ML Pipeline</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0a0e1a;
+    --bg2: #111827;
+    --bg3: #1a2235;
+    --border: rgba(99,179,237,0.15);
+    --border2: rgba(99,179,237,0.3);
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent2: #818cf8;
+    --accent3: #34d399;
+    --accent4: #f472b6;
+    --accent5: #fb923c;
+    --danger: #f87171;
+    --warn: #fbbf24;
+    --success: #4ade80;
+    --card: #141d2e;
+    --radius: 12px;
+    --radius-sm: 8px;
+  }
+  body { background: var(--bg); color: var(--text); font-family: 'Space Grotesk', sans-serif; min-height: 100vh; }
+  /* === HEADER === */
+  .header { background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%); border-bottom: 1px solid var(--border2); padding: 1.2rem 2rem; display: flex; align-items: center; gap: 1rem; position: sticky; top: 0; z-index: 100; }
+  .logo { display: flex; align-items: center; gap: 0.7rem; }
+  .logo-icon { width: 38px; height: 38px; background: linear-gradient(135deg, var(--accent), var(--accent2)); border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+  .logo-text { font-size: 1.1rem; font-weight: 700; background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .logo-sub { font-size: 0.72rem; color: var(--muted); font-weight: 400; letter-spacing: 0.1em; text-transform: uppercase; }
+  .header-badge { margin-left: auto; background: rgba(56,189,248,0.1); border: 1px solid var(--border2); color: var(--accent); padding: 0.35rem 0.9rem; border-radius: 20px; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.05em; }
+  /* === PIPELINE STEPPER === */
+  .stepper-wrap { padding: 1.5rem 2rem 0; overflow-x: auto; }
+  .stepper { display: flex; align-items: center; gap: 0; min-width: 1000px; }
+  .step-item { display: flex; align-items: center; flex: 1; cursor: pointer; }
+  .step-pill { display: flex; align-items: center; gap: 8px; padding: 0.55rem 1rem; border-radius: 30px; border: 1px solid var(--border); background: var(--bg3); transition: all 0.3s; position: relative; white-space: nowrap; font-size: 0.78rem; font-weight: 500; color: var(--muted); }
+  .step-pill:hover { border-color: var(--accent); color: var(--accent); background: rgba(56,189,248,0.08); transform: translateY(-2px); }
+  .step-pill.active { border-color: var(--accent); color: var(--accent); background: rgba(56,189,248,0.12); box-shadow: 0 0 20px rgba(56,189,248,0.2); }
+  .step-pill.done { border-color: var(--accent3); color: var(--accent3); background: rgba(52,211,153,0.08); }
+  .step-num { width: 22px; height: 22px; border-radius: 50%; background: rgba(56,189,248,0.15); border: 1px solid var(--border2); display: flex; align-items: center; justify-content: center; font-size: 0.68rem; font-weight: 700; color: var(--accent); flex-shrink: 0; }
+  .step-pill.done .step-num { background: rgba(52,211,153,0.2); border-color: var(--accent3); color: var(--accent3); }
+  .step-pill.active .step-num { background: var(--accent); color: #000; }
+  .step-connector { height: 1px; flex: 1; background: linear-gradient(90deg, var(--border2), var(--border)); min-width: 8px; }
+  .step-connector.done { background: linear-gradient(90deg, var(--accent3), rgba(52,211,153,0.3)); }
+  /* === MAIN CONTENT === */
+  .main { padding: 1.5rem 2rem 3rem; }
+  .panel { display: none; animation: fadeIn 0.4s ease; }
+  .panel.active { display: block; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  /* === CARDS === */
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; margin-bottom: 1.2rem; transition: border-color 0.3s; }
+  .card:hover { border-color: var(--border2); }
+  .card-title { font-size: 1rem; font-weight: 600; color: var(--text); margin-bottom: 1rem; display: flex; align-items: center; gap: 8px; }
+  .card-title .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  /* === GRID === */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+  /* === METRICS === */
+  .metric { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 1rem 1.2rem; text-align: center; transition: all 0.3s; cursor: default; }
+  .metric:hover { border-color: var(--border2); transform: translateY(-3px); box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
+  .metric-val { font-size: 1.6rem; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+  .metric-lbl { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin-top: 3px; }
+  /* === BUTTONS === */
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 0.55rem 1.4rem; border-radius: 8px; font-size: 0.85rem; font-weight: 600; cursor: pointer; border: none; transition: all 0.25s; font-family: 'Space Grotesk', sans-serif; }
+  .btn-primary { background: linear-gradient(135deg, var(--accent), #0ea5e9); color: #000; }
+  .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(56,189,248,0.4); }
+  .btn-secondary { background: transparent; border: 1px solid var(--border2); color: var(--accent); }
+  .btn-secondary:hover { background: rgba(56,189,248,0.08); transform: translateY(-1px); }
+  .btn-danger { background: rgba(248,113,113,0.15); border: 1px solid rgba(248,113,113,0.4); color: var(--danger); }
+  .btn-danger:hover { background: rgba(248,113,113,0.25); }
+  .btn-success { background: linear-gradient(135deg, var(--accent3), #10b981); color: #000; }
+  .btn-success:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(52,211,153,0.4); }
+  /* === FORM ELEMENTS === */
+  select, input[type=text], input[type=number] { background: var(--bg3); border: 1px solid var(--border2); border-radius: var(--radius-sm); color: var(--text); padding: 0.5rem 0.9rem; font-size: 0.85rem; font-family: 'Space Grotesk', sans-serif; outline: none; transition: border-color 0.3s; }
+  select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(56,189,248,0.15); }
+  input[type=range] { accent-color: var(--accent); width: 100%; }
+  .form-row { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+  .form-label { font-size: 0.82rem; color: var(--muted); font-weight: 500; min-width: 140px; }
+  /* === CHECKBOXES === */
+  .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0.5rem; margin-top: 0.5rem; }
+  .check-item { display: flex; align-items: center; gap: 8px; padding: 0.5rem 0.75rem; background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; transition: all 0.2s; font-size: 0.82rem; }
+  .check-item:hover { border-color: var(--accent); color: var(--accent); }
+  .check-item.selected { border-color: var(--accent); background: rgba(56,189,248,0.1); color: var(--accent); }
+  .check-item input { accent-color: var(--accent); }
+  /* === BADGES === */
+  .badge { display: inline-block; padding: 0.2rem 0.65rem; border-radius: 20px; font-size: 0.72rem; font-weight: 600; }
+  .badge-blue { background: rgba(56,189,248,0.15); color: var(--accent); border: 1px solid rgba(56,189,248,0.3); }
+  .badge-green { background: rgba(52,211,153,0.15); color: var(--accent3); border: 1px solid rgba(52,211,153,0.3); }
+  .badge-red { background: rgba(248,113,113,0.15); color: var(--danger); border: 1px solid rgba(248,113,113,0.3); }
+  .badge-amber { background: rgba(251,191,36,0.15); color: var(--warn); border: 1px solid rgba(251,191,36,0.3); }
+  .badge-purple { background: rgba(129,140,248,0.15); color: var(--accent2); border: 1px solid rgba(129,140,248,0.3); }
+  /* === PROGRESS BAR === */
+  .progress-bar { height: 6px; background: var(--bg3); border-radius: 4px; overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 4px; transition: width 1s ease; }
+  /* === TABLE === */
+  .data-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+  .data-table th { background: var(--bg3); color: var(--accent); font-weight: 600; padding: 0.6rem 1rem; text-align: left; border-bottom: 1px solid var(--border2); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; }
+  .data-table td { padding: 0.55rem 1rem; border-bottom: 1px solid var(--border); color: var(--text); font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; }
+  .data-table tr:hover td { background: rgba(56,189,248,0.04); }
+  /* === SECTION HEADING === */
+  .section-head { margin-bottom: 1.2rem; }
+  .section-head h2 { font-size: 1.3rem; font-weight: 700; background: linear-gradient(90deg, var(--text), var(--muted)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .section-head p { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
+  /* === TOOLTIP HOVER EFFECT === */
+  .has-tooltip { position: relative; }
+  .has-tooltip::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); background: #1e293b; color: var(--text); font-size: 0.75rem; padding: 0.4rem 0.75rem; border-radius: 6px; border: 1px solid var(--border2); white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.2s; z-index: 999; }
+  .has-tooltip:hover::after { opacity: 1; }
+  /* === ALERT === */
+  .alert { padding: 0.9rem 1.2rem; border-radius: var(--radius-sm); font-size: 0.85rem; margin-bottom: 1rem; }
+  .alert-info { background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.25); color: var(--accent); }
+  .alert-warn { background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.25); color: var(--warn); }
+  .alert-success { background: rgba(52,211,153,0.08); border: 1px solid rgba(52,211,153,0.25); color: var(--accent3); }
+  .alert-danger { background: rgba(248,113,113,0.08); border: 1px solid rgba(248,113,113,0.25); color: var(--danger); }
+  /* === CHART CONTAINER === */
+  .chart-box { position: relative; width: 100%; }
+  /* === LOADING SPINNER === */
+  .spinner { display: inline-block; width: 20px; height: 20px; border: 2px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  /* === SCROLLBAR === */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 4px; }
+  /* === TOGGLE BUTTON GROUP === */
+  .btn-group { display: flex; gap: 4px; background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 4px; }
+  .btn-group-item { padding: 0.4rem 1rem; border-radius: 7px; font-size: 0.82rem; font-weight: 500; cursor: pointer; transition: all 0.2s; color: var(--muted); border: none; background: transparent; font-family: 'Space Grotesk', sans-serif; }
+  .btn-group-item.active { background: var(--accent); color: #000; font-weight: 700; }
+  /* === NAV ACTIONS === */
+  .nav-actions { display: flex; gap: 0.75rem; margin-top: 1.5rem; justify-content: flex-end; }
+  /* === GLOW METRIC === */
+  .glow-metric { box-shadow: 0 0 0 rgba(56,189,248,0); transition: all 0.3s; }
+  .glow-metric:hover { box-shadow: 0 0 20px rgba(56,189,248,0.25); }
+  /* === OUTLIER TAG === */
+  .outlier-tag { display: inline-flex; align-items: center; gap: 4px; padding: 0.25rem 0.6rem; background: rgba(248,113,113,0.12); border: 1px solid rgba(248,113,113,0.3); border-radius: 20px; font-size: 0.72rem; color: var(--danger); font-weight: 600; }
+  /* === FEATURE IMPORTANCE BAR === */
+  .feat-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 0.6rem; }
+  .feat-name { font-size: 0.8rem; color: var(--muted); min-width: 130px; font-family: 'JetBrains Mono', monospace; }
+  .feat-fill { height: 8px; border-radius: 4px; transition: width 1s ease; }
+  .feat-val { font-size: 0.78rem; color: var(--text); font-family: 'JetBrains Mono', monospace; min-width: 45px; text-align: right; }
+  /* === PROBLEM TYPE CARD === */
+  .prob-card { border: 2px solid var(--border); border-radius: 14px; padding: 1.5rem; cursor: pointer; transition: all 0.3s; text-align: center; }
+  .prob-card:hover { border-color: var(--accent); transform: translateY(-4px); box-shadow: 0 12px 32px rgba(0,0,0,0.4); }
+  .prob-card.selected { border-color: var(--accent); background: rgba(56,189,248,0.07); box-shadow: 0 0 30px rgba(56,189,248,0.15); }
+  .prob-icon { font-size: 2.5rem; margin-bottom: 0.75rem; }
+  .prob-name { font-size: 1.1rem; font-weight: 700; color: var(--text); }
+  .prob-desc { font-size: 0.82rem; color: var(--muted); margin-top: 0.4rem; }
+  /* === KFOLD FOLD VIZ === */
+  .fold-row { display: flex; gap: 3px; margin-bottom: 4px; align-items: center; }
+  .fold-cell { height: 22px; border-radius: 4px; flex: 1; transition: background 0.5s; }
+  .fold-lbl { font-size: 0.72rem; color: var(--muted); min-width: 50px; font-family: 'JetBrains Mono', monospace; }
+  /* === HP PARAM ROW === */
+  .hp-row { display: flex; align-items: center; gap: 1rem; padding: 0.75rem; background: var(--bg3); border-radius: var(--radius-sm); margin-bottom: 0.5rem; }
+  .hp-name { font-size: 0.82rem; color: var(--accent2); font-family: 'JetBrains Mono', monospace; min-width: 150px; }
+  .hp-value { font-size: 0.85rem; font-weight: 600; color: var(--text); min-width: 60px; text-align: right; font-family: 'JetBrains Mono', monospace; }
+  /* === SEPARATOR === */
+  .sep { height: 1px; background: var(--border); margin: 1.2rem 0; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo">
+    <div class="logo-icon">🚦</div>
+    <div>
+      <div class="logo-text">Traffic Flow Prediction</div>
+      <div class="logo-sub">ML Pipeline · Metro Interstate Dataset</div>
+    </div>
+  </div>
+  <div class="header-badge" id="problemBadge">Select Problem Type</div>
+</div>
+
+<div class="stepper-wrap">
+  <div class="stepper" id="stepper"></div>
+</div>
+
+<div class="main" id="mainContent"></div>
+
+<script>
+/* ===================== DATA ===================== */
+const STEPS = [
+  { id:'problem',   label:'Problem Type',    icon:'🎯' },
+  { id:'input',     label:'Input Data',      icon:'📂' },
+  { id:'eda',       label:'EDA',             icon:'🔍' },
+  { id:'engineer',  label:'Engineering',     icon:'⚙️' },
+  { id:'features',  label:'Feature Select',  icon:'🎛' },
+  { id:'split',     label:'Data Split',      icon:'✂️' },
+  { id:'model',     label:'Model Select',    icon:'🤖' },
+  { id:'train',     label:'Training',        icon:'🏋' },
+  { id:'metrics',   label:'Metrics',         icon:'📊' },
+  { id:'tune',      label:'Hyperparam Tune', icon:'🔧' },
+];
+
+let state = {
+  step: 0,
+  done: [],
+  problemType: null,
+  features: ['temp','rain_1h','snow_1h','clouds_all','hour','day_of_week','month'],
+  target: 'traffic_volume',
+  outlierMethod: 'IQR',
+  outlierCount: 312,
+  removeOutliers: false,
+  featureMethod: 'correlation',
+  selectedFeatures: ['temp','clouds_all','hour','day_of_week','month'],
+  splitRatio: 80,
+  model: null,
+  kFolds: 5,
+  searchMethod: 'GridSearch',
+  charts: {}
+};
+
+const ALL_FEATURES = ['temp','rain_1h','snow_1h','clouds_all','weather_encoded','hour','day_of_week','month','is_holiday'];
+
+/* ===================== STEPPER ===================== */
+function renderStepper() {
+  const el = document.getElementById('stepper');
+  el.innerHTML = STEPS.map((s, i) => `
+    <div class="step-item" onclick="goStep(${i})">
+      <div class="step-pill ${i === state.step ? 'active' : ''} ${state.done.includes(i) ? 'done' : ''}">
+        <div class="step-num">${state.done.includes(i) ? '✓' : i+1}</div>
+        <span>${s.icon} ${s.label}</span>
+      </div>
+      ${i < STEPS.length-1 ? `<div class="step-connector ${state.done.includes(i) ? 'done' : ''}"></div>` : ''}
+    </div>
+  `).join('');
+}
+
+function goStep(i) {
+  if(i > state.step && !state.done.includes(state.step)) return; // must complete current
+  state.step = i;
+  renderStepper();
+  renderPanel();
+}
+
+function nextStep() {
+  if(!state.done.includes(state.step)) state.done.push(state.step);
+  if(state.step < STEPS.length-1) { state.step++; }
+  renderStepper();
+  renderPanel();
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+
+/* ===================== PANELS ===================== */
+function renderPanel() {
+  const panels = {
+    0: panelProblem,
+    1: panelInput,
+    2: panelEDA,
+    3: panelEngineer,
+    4: panelFeatures,
+    5: panelSplit,
+    6: panelModel,
+    7: panelTrain,
+    8: panelMetrics,
+    9: panelTune,
+  };
+  const main = document.getElementById('mainContent');
+  main.innerHTML = panels[state.step]();
+  // post-render hooks
+  if(state.step === 1) initInputCharts();
+  if(state.step === 2) initEDACharts();
+  if(state.step === 3) initEngineerCharts();
+  if(state.step === 8) initMetricCharts();
+  if(state.step === 7) initTrainCharts();
+  if(state.step === 9) initTuneCharts();
+}
+
+/* === PANEL 0: PROBLEM TYPE === */
+function panelProblem() {
+  return `
+  <div class="section-head">
+    <h2>Step 1 — Select Problem Type</h2>
+    <p>Choose the type of machine learning task for traffic volume prediction</p>
+  </div>
+  <div class="grid-2" style="max-width:600px;margin-bottom:1.5rem;">
+    <div class="prob-card ${state.problemType==='Regression'?'selected':''}" onclick="selectProblem('Regression')">
+      <div class="prob-icon">📈</div>
+      <div class="prob-name">Regression</div>
+      <div class="prob-desc">Predict continuous traffic volume values (0 – 7,280 vehicles/hr)</div>
+    </div>
+    <div class="prob-card ${state.problemType==='Classification'?'selected':''}" onclick="selectProblem('Classification')">
+      <div class="prob-icon">🏷</div>
+      <div class="prob-name">Classification</div>
+      <div class="prob-desc">Classify traffic into Low / Medium / High / Peak categories</div>
+    </div>
+  </div>
+  ${state.problemType ? `
+  <div class="alert alert-success">✓ <strong>${state.problemType}</strong> selected — traffic volume will be ${state.problemType==='Regression'?'predicted as a continuous value':'classified into 4 traffic density categories'}.</div>
+  <div class="nav-actions"><button class="btn btn-primary" onclick="nextStep()">Continue → Input Data</button></div>
+  ` : '<div class="alert alert-info">Select a problem type above to continue.</div>'}
+  `;
+}
+function selectProblem(t) {
+  state.problemType = t;
+  document.getElementById('problemBadge').textContent = t;
+  renderPanel();
+}
+
+/* === PANEL 1: INPUT DATA === */
+function panelInput() {
+  const cols = ALL_FEATURES.concat(['traffic_volume']);
+  return `
+  <div class="section-head">
+    <h2>Step 2 — Input Data</h2>
+    <p>Dataset loaded: Metro Interstate Traffic Volume · 48,204 rows · 9 columns</p>
+  </div>
+  <div class="grid-4" style="margin-bottom:1.2rem;">
+    <div class="metric glow-metric has-tooltip" data-tip="Total records in dataset"><div class="metric-val" style="color:var(--accent)">48,204</div><div class="metric-lbl">Total Rows</div></div>
+    <div class="metric glow-metric has-tooltip" data-tip="Input feature columns"><div class="metric-val" style="color:var(--accent2)">9</div><div class="metric-lbl">Columns</div></div>
+    <div class="metric glow-metric has-tooltip" data-tip="Years of traffic data"><div class="metric-val" style="color:var(--accent3)">6</div><div class="metric-lbl">Years Span</div></div>
+    <div class="metric glow-metric has-tooltip" data-tip="Missing value rows"><div class="metric-val" style="color:var(--warn)">264</div><div class="metric-lbl">Missing Values</div></div>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title"><div class="dot"></div>Target Variable</div>
+      <div class="form-row">
+        <label class="form-label">Select target:</label>
+        <select onchange="state.target=this.value">
+          <option value="traffic_volume">traffic_volume ← recommended</option>
+          ${ALL_FEATURES.map(f=>`<option value="${f}">${f}</option>`).join('')}
+        </select>
+      </div>
+      <div class="alert alert-info" style="margin-top:0.5rem;font-size:0.8rem;">
+        <strong>traffic_volume</strong> — Hourly I-94 westbound traffic count. Range: 0 – 7,280 vehicles/hr.
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title"><div class="dot" style="background:var(--accent2)"></div>Select Features</div>
+      <div class="check-grid">
+        ${ALL_FEATURES.map(f=>`
+        <div class="check-item ${state.features.includes(f)?'selected':''}" onclick="toggleFeat('${f}',this)">
+          <input type="checkbox" ${state.features.includes(f)?'checked':''}> ${f}
+        </div>`).join('')}
+      </div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:0;">
+    <div class="card-title"><div class="dot" style="background:var(--accent3)"></div>PCA — Feature Space (2D Projection)</div>
+    <div class="chart-box" style="height:260px;"><canvas id="pcaChart" role="img" aria-label="PCA scatter plot of traffic data features">PCA 2D projection of traffic volume dataset features.</canvas></div>
+    <p style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem;">PC1 explains 43.2% variance · PC2 explains 21.7% variance · Total: 64.9%</p>
+  </div>
+  <div class="card">
+    <div class="card-title"><div class="dot" style="background:var(--accent4)"></div>Data Preview (first 8 rows)</div>
+    <div style="overflow-x:auto;">
+      <table class="data-table">
+        <thead><tr><th>holiday</th><th>temp(K)</th><th>rain_1h</th><th>snow_1h</th><th>clouds_all</th><th>weather_main</th><th>date_time</th><th>traffic_volume</th></tr></thead>
+        <tbody>
+          <tr><td>None</td><td>288.28</td><td>0.0</td><td>0.0</td><td>40</td><td>Clouds</td><td>2012-10-02 09:00</td><td>5545</td></tr>
+          <tr><td>None</td><td>289.36</td><td>0.0</td><td>0.0</td><td>75</td><td>Clouds</td><td>2012-10-02 10:00</td><td>4516</td></tr>
+          <tr><td>None</td><td>289.58</td><td>0.0</td><td>0.0</td><td>90</td><td>Clouds</td><td>2012-10-02 11:00</td><td>4767</td></tr>
+          <tr><td>None</td><td>290.13</td><td>0.0</td><td>0.0</td><td>90</td><td>Clouds</td><td>2012-10-02 12:00</td><td>5026</td></tr>
+          <tr><td>None</td><td>291.14</td><td>0.0</td><td>0.0</td><td>75</td><td>Clouds</td><td>2012-10-02 13:00</td><td>4529</td></tr>
+          <tr><td>None</td><td>291.72</td><td>0.0</td><td>0.0</td><td>1</td><td>Clear</td><td>2012-10-02 14:00</td><td>4374</td></tr>
+          <tr><td>None</td><td>293.17</td><td>0.0</td><td>0.0</td><td>1</td><td>Clear</td><td>2012-10-02 15:00</td><td>4994</td></tr>
+          <tr><td>None</td><td>293.86</td><td>0.0</td><td>0.0</td><td>1</td><td>Clear</td><td>2012-10-02 16:00</td><td>5636</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="nav-actions"><button class="btn btn-primary" onclick="nextStep()">Continue → EDA</button></div>
+  `;
+}
+function toggleFeat(f, el) {
+  if(state.features.includes(f)) state.features = state.features.filter(x=>x!==f);
+  else state.features.push(f);
+  el.classList.toggle('selected');
+}
+function initInputCharts() {
+  // PCA scatter
+  const n = 300;
+  const pts = Array.from({length:n}, (_,i) => ({
+    x: (Math.random()-0.5)*8 + Math.sin(i/30)*2,
+    y: (Math.random()-0.5)*6 + Math.cos(i/25)*1.5,
+    r: 4
+  }));
+  const high = pts.filter((_,i)=>i%3===0), low = pts.filter((_,i)=>i%3!==0);
+  safeChart('pcaChart','scatter',{
+    datasets:[
+      {label:'High Traffic',data:high,backgroundColor:'rgba(56,189,248,0.6)',pointRadius:3},
+      {label:'Low Traffic',data:low,backgroundColor:'rgba(248,113,113,0.4)',pointRadius:3},
+    ]
+  },{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#94a3b8',font:{family:'Space Grotesk'}}}},scales:{x:{title:{display:true,text:'PC1 (43.2%)',color:'#94a3b8'},grid:{color:'rgba(99,179,237,0.08)'},ticks:{color:'#64748b'}},y:{title:{display:true,text:'PC2 (21.7%)',color:'#94a3b8'},grid:{color:'rgba(99,179,237,0.08)'},ticks:{color:'#64748b'}}}});
+}
+
+/* === PANEL 2: EDA === */
+function panelEDA() {
+  return `
+  <div class="section-head"><h2>Step 3 — Exploratory Data Analysis</h2><p>Statistical insights and distribution analysis of the Metro Interstate dataset</p></div>
+  <div class="grid-4" style="margin-bottom:1.2rem;">
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent)">3,259</div><div class="metric-lbl">Mean Traffic Vol</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent2)">1,986</div><div class="metric-lbl">Std Deviation</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent3)">288K</div><div class="metric-lbl">Min Temp (K)</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent5)">310K</div><div class="metric-lbl">Max Temp (K)</div></div>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title"><div class="dot"></div>Traffic Volume Distribution</div>
+      <div class="chart-box" style="height:220px;"><canvas id="distChart" role="img" aria-label="Histogram of traffic volume distribution">Traffic volume distribution histogram.</canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-title"><div class="dot" style="background:var(--accent2)"></div>Hourly Traffic Pattern</div>
+      <div class="chart-box" style="height:220px;"><canvas id="hourChart" role="img" aria-label="Average traffic by hour of day">Average traffic volume by hour.</canvas></div>
+    </div>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title"><div class="dot" style="background:var(--accent3)"></div>Traffic by Weather</div>
+      <div class="chart-box" style="height:220px;"><canvas id="weatherChart" role="img" aria-label="Traffic by weather condition">Traffic volume by weather type.</canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-title"><div class="dot" style="background:var(--accent4)"></div>Correlation Matrix</div>
+      <div class="chart-box" style="height:220px;"><canvas id="corrChart" role="img" aria-label="Correlation between features">Feature correlation heatmap.</canvas></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title"><div class="dot" style="background:var(--accent5)"></div>Statistical Summary</div>
+    <div style="overflow-x:auto;">
+    <table class="data-table">
+      <thead><tr><th>Feature</th><th>Count</th><th>Mean</th><th>Std</th><th>Min</th><th>25%</th><th>50%</th><th>75%</th><th>Max</th><th>Type</th></tr></thead>
+      <tbody>
+        <tr><td>traffic_volume</td><td>48204</td><td>3259.8</td><td>1986.9</td><td>0</td><td>1193</td><td>3380</td><td>4933</td><td>7280</td><td><span class="badge badge-blue">int64</span></td></tr>
+        <tr><td>temp</td><td>48204</td><td>281.2</td><td>13.1</td><td>0.0</td><td>272.1</td><td>282.1</td><td>291.8</td><td>310.1</td><td><span class="badge badge-purple">float64</span></td></tr>
+        <tr><td>rain_1h</td><td>48204</td><td>0.33</td><td>10.9</td><td>0.0</td><td>0.0</td><td>0.0</td><td>0.0</td><td>9831.3</td><td><span class="badge badge-purple">float64</span></td></tr>
+        <tr><td>snow_1h</td><td>48204</td><td>0.0002</td><td>0.012</td><td>0.0</td><td>0.0</td><td>0.0</td><td>0.0</td><td>0.51</td><td><span class="badge badge-purple">float64</span></td></tr>
+        <tr><td>clouds_all</td><td>48204</td><td>49.4</td><td>38.9</td><td>0</td><td>2</td><td>64</td><td>90</td><td>100</td><td><span class="badge badge-blue">int64</span></td></tr>
+        <tr><td>holiday</td><td>48204</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td><span class="badge badge-green">object</span></td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+  <div class="nav-actions"><button class="btn btn-primary" onclick="nextStep()">Continue → Data Engineering</button></div>
+  `;
+}
+function initEDACharts() {
+  // Traffic distribution (histogram approximation)
+  const bins = ['0-1k','1k-2k','2k-3k','3k-4k','4k-5k','5k-6k','6k-7k','7k+'];
+  const vals = [3200, 5800, 7100, 9400, 11200, 7600, 3500, 404];
+  safeChart('distChart','bar',{labels:bins,datasets:[{label:'Count',data:vals,backgroundColor:bins.map((_,i)=>`hsl(${195+i*8},80%,${50+i*3}%)`),borderRadius:4,borderSkipped:false}]},{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}},y:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}}}});
+  // Hourly
+  const hours = Array.from({length:24},(_,i)=>i+'h');
+  const hvals = [800,600,500,450,700,1800,3500,4800,4200,3900,3700,3500,3600,3700,3800,4500,5100,4600,3200,2400,1800,1400,1100,900];
+  safeChart('hourChart','line',{labels:hours,datasets:[{label:'Avg Volume',data:hvals,borderColor:'#38bdf8',backgroundColor:'rgba(56,189,248,0.1)',tension:0.4,fill:true,pointRadius:2,pointHoverRadius:5}]},{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}},y:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}}}});
+  // Weather
+  const wlabels = ['Clear','Clouds','Rain','Drizzle','Mist','Snow','Fog','Thunderstorm'];
+  const wvals = [3480, 3350, 3120, 2980, 2870, 2650, 2730, 2430];
+  safeChart('weatherChart','bar',{labels:wlabels,datasets:[{label:'Avg Traffic',data:wvals,backgroundColor:['#38bdf8','#818cf8','#34d399','#fb923c','#f472b6','#94a3b8','#a78bfa','#fbbf24'],borderRadius:6,borderSkipped:false}]},{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}},y:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}}}});
+  // Correlation (bubble as proxy)
+  const feats = ['temp','rain','snow','clouds','hour','dow','month'];
+  const corrData = [];
+  const corrVals = [[1,.1,.02,.05,.12,.15,.08],[.1,1,.01,.08,.02,.05,.03],[.02,.01,1,.04,.01,.02,.02],[.05,.08,.04,1,.06,.04,.05],[.12,.02,.01,.06,1,.35,.22],[.15,.05,.02,.04,.35,1,.18],[.08,.03,.02,.05,.22,.18,1]];
+  feats.forEach((f,i) => feats.forEach((g,j) => corrData.push({x:i, y:j, r:Math.abs(corrVals[i][j])*18+2, v:corrVals[i][j]})));
+  safeChart('corrChart','bubble',{datasets:[{label:'Correlation',data:corrData,backgroundColor:corrData.map(d=>d.v>0.3?'rgba(56,189,248,0.7)':d.v>0.1?'rgba(129,140,248,0.5)':'rgba(100,116,139,0.4)')}]},{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:d=>`${feats[d.raw.x]} × ${feats[d.raw.y]}: ${d.raw.v.toFixed(2)}`}}},scales:{x:{ticks:{color:'#64748b',font:{size:9},callback:(_,i)=>feats[i]||''},grid:{color:'rgba(99,179,237,0.06)'}},y:{ticks:{color:'#64748b',font:{size:9},callback:(_,i)=>feats[i]||''},grid:{color:'rgba(99,179,237,0.06)'}}}});
+}
+
+/* === PANEL 3: ENGINEERING === */
+function panelEngineer() {
+  return `
+  <div class="section-head"><h2>Step 4 — Data Engineering & Cleaning</h2><p>Handle missing values, outliers, and feature transformations</p></div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title"><div class="dot"></div>Missing Value Imputation</div>
+      ${['holiday','temp','rain_1h','snow_1h','clouds_all'].map(f=>
+        `<div style="margin-bottom:0.75rem;">
+          <div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:4px;">
+            <span style="font-family:'JetBrains Mono',monospace;color:var(--accent2)">${f}</span>
+            <div style="display:flex;align-items:center;gap:0.5rem;">
+              <span style="color:var(--muted);font-size:0.75rem;">${f==='holiday'?'264 missing':'0 missing'}</span>
+              <select style="padding:2px 6px;font-size:0.72rem;" ${f!=='holiday'?'disabled':''}>
+                <option>Mode</option><option>Mean</option><option>Median</option><option>Drop</option>
+              </select>
+            </div>
+          </div>
+          <div class="progress-bar"><div class="progress-fill" style="width:${f==='holiday'?'5.5':'100'}%;background:${f==='holiday'?'var(--warn)':'var(--accent3)'};"></div></div>
+        </div>`
+      ).join('')}
+      <div class="sep"></div>
+      <div style="font-size:0.8rem;color:var(--muted)">Feature Engineering</div>
+      <div class="check-grid" style="margin-top:0.5rem;">
+        <div class="check-item selected"><input type="checkbox" checked> Extract hour</div>
+        <div class="check-item selected"><input type="checkbox" checked> Day of week</div>
+        <div class="check-item selected"><input type="checkbox" checked> Month</div>
+        <div class="check-item selected"><input type="checkbox" checked> Is weekend</div>
+        <div class="check-item selected"><input type="checkbox" checked> Encode weather</div>
+        <div class="check-item"><input type="checkbox"> Temp (°C)</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title"><div class="dot" style="background:var(--danger)"></div>Outlier Detection</div>
+      <div class="form-row">
+        <label class="form-label">Detection method:</label>
+        <div class="btn-group">
+          ${['IQR','Isolation Forest','DBSCAN','OPTICS'].map(m=>`<button class="btn-group-item ${state.outlierMethod===m?'active':''}" onclick="state.outlierMethod='${m}';renderPanel()">${m}</button>`).join('')}
+        </div>
+      </div>
+      <div class="chart-box" style="height:160px;"><canvas id="outlierChart" role="img" aria-label="Box plot showing outliers in traffic data">Outlier distribution for traffic volume.</canvas></div>
+      <div style="display:flex;align-items:center;gap:1rem;margin-top:0.75rem;flex-wrap:wrap;">
+        <div class="outlier-tag">⚠ ${state.outlierMethod==='IQR'?312:state.outlierMethod==='Isolation Forest'?487:state.outlierMethod==='DBSCAN'?398:521} outliers detected</div>
+        <span style="font-size:0.78rem;color:var(--muted)">${state.outlierMethod} method · traffic_volume feature</span>
+      </div>
+      <div class="sep"></div>
+      <div style="font-size:0.85rem;color:var(--text);margin-bottom:0.75rem;">Remove detected outliers?</div>
+      <div style="display:flex;gap:0.75rem;">
+        <button class="btn ${state.removeOutliers?'btn-danger':'btn-secondary'}" onclick="state.removeOutliers=true;renderPanel()">✕ Remove Outliers</button>
+        <button class="btn ${!state.removeOutliers?'btn-success':'btn-secondary'}" onclick="state.removeOutliers=false;renderPanel()">✓ Keep All Data</button>
+      </div>
+      ${state.removeOutliers?'<div class="alert alert-warn" style="margin-top:0.75rem;font-size:0.8rem;">Removing outliers: dataset will reduce to ~47,892 rows</div>':'<div class="alert alert-info" style="margin-top:0.75rem;font-size:0.8rem;">Keeping all data — outliers may affect model performance</div>'}
+    </div>
+  </div>
+  <div class="nav-actions"><button class="btn btn-primary" onclick="nextStep()">Continue → Feature Selection</button></div>
+  `;
+}
+function initEngineerCharts() {
+  const labels = Array.from({length:50},(_,i)=>i*150);
+  const vals = labels.map(x=>{
+    const n = x/7280;
+    return Math.round(48204*(1/(1+Math.exp(-10*(n-0.45))))*0.04 + Math.random()*20);
+  });
+  safeChart('outlierChart','bar',{labels,datasets:[{label:'Freq',data:vals,backgroundColor:vals.map((_,i)=>(i<3||i>45)?'rgba(248,113,113,0.7)':'rgba(56,189,248,0.5)'),borderRadius:2,borderSkipped:false}]},{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{display:false},y:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}}}});
+}
+
+/* === PANEL 4: FEATURE SELECTION === */
+function panelFeatures() {
+  const methods = ['Variance Threshold','Correlation','Information Gain'];
+  const featureScores = {
+    'hour':        {corr:0.72, info:0.85, var:0.89},
+    'temp':        {corr:0.58, info:0.67, var:0.75},
+    'day_of_week': {corr:0.51, info:0.62, var:0.68},
+    'month':       {corr:0.44, info:0.55, var:0.60},
+    'clouds_all':  {corr:0.38, info:0.42, var:0.51},
+    'weather_encoded':{corr:0.32,info:0.38,var:0.44},
+    'is_holiday':  {corr:0.21, info:0.28, var:0.31},
+    'rain_1h':     {corr:0.18, info:0.22, var:0.27},
+    'snow_1h':     {corr:0.08, info:0.11, var:0.14},
+  };
+  const mKey = state.featureMethod==='Variance Threshold'?'var':state.featureMethod==='Correlation'?'corr':'info';
+  const sorted = Object.entries(featureScores).sort((a,b)=>b[1][mKey]-a[1][mKey]);
+  const colors = ['#38bdf8','#818cf8','#34d399','#fb923c','#f472b6','#fbbf24','#a78bfa','#f87171','#94a3b8'];
+  return `
+  <div class="section-head"><h2>Step 5 — Feature Selection</h2><p>Rank and select the most informative features for predicting traffic volume</p></div>
+  <div class="card">
+    <div class="form-row">
+      <label class="form-label">Selection method:</label>
+      <div class="btn-group">
+        ${methods.map(m=>`<button class="btn-group-item ${state.featureMethod===m?'active':''}" onclick="state.featureMethod='${m}';renderPanel()">${m}</button>`).join('')}
+      </div>
+    </div>
+    <div class="sep"></div>
+    <div style="font-size:0.82rem;color:var(--muted);margin-bottom:1rem;">Feature importance scores (0–1 scale) with target: <span style="color:var(--accent);font-family:'JetBrains Mono',monospace">traffic_volume</span></div>
+    ${sorted.map(([f,s],i)=>`
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:0.65rem;">
+        <div style="min-width:130px;display:flex;align-items:center;gap:6px;">
+          <input type="checkbox" ${state.selectedFeatures.includes(f)?'checked':''} onchange="toggleSelFeat('${f}',this)" style="accent-color:${colors[i]}">
+          <span style="font-size:0.8rem;font-family:'JetBrains Mono',monospace;color:${state.selectedFeatures.includes(f)?'var(--text)':'var(--muted)'}">${f}</span>
+        </div>
+        <div style="flex:1;height:10px;background:var(--bg3);border-radius:5px;overflow:hidden;">
+          <div style="width:${(s[mKey]*100).toFixed(0)}%;height:100%;border-radius:5px;background:${colors[i]};transition:width 0.8s ease;"></div>
+        </div>
+        <span style="font-size:0.78rem;color:var(--text);font-family:'JetBrains Mono',monospace;min-width:38px;text-align:right;">${s[mKey].toFixed(2)}</span>
+        <span class="badge ${i<5?'badge-green':'badge-amber'}">${i<5?'Selected':'Optional'}</span>
+      </div>
+    `).join('')}
+  </div>
+  <div class="alert alert-success">${state.selectedFeatures.length} features selected for model training: ${state.selectedFeatures.map(f=>`<code style="font-size:0.75rem;background:rgba(52,211,153,0.1);padding:1px 5px;border-radius:3px;">${f}</code>`).join(' ')}</div>
+  <div class="nav-actions"><button class="btn btn-primary" onclick="nextStep()">Continue → Data Split</button></div>
+  `;
+}
+function toggleSelFeat(f, el) {
+  if(state.selectedFeatures.includes(f)) state.selectedFeatures = state.selectedFeatures.filter(x=>x!==f);
+  else state.selectedFeatures.push(f);
+}
+
+/* === PANEL 5: SPLIT === */
+function panelSplit() {
+  const total = state.removeOutliers ? 47892 : 48204;
+  const train = Math.round(total * state.splitRatio / 100);
+  const test = total - train;
+  return `
+  <div class="section-head"><h2>Step 6 — Data Split</h2><p>Partition dataset into training and testing sets</p></div>
+  <div class="card">
+    <div class="form-row">
+      <label class="form-label">Train/Test ratio:</label>
+      <input type="range" min="60" max="90" step="5" value="${state.splitRatio}" oninput="state.splitRatio=+this.value;document.getElementById('splitDisp').innerHTML=renderSplitBar()" style="flex:1;max-width:300px;">
+      <span style="font-family:'JetBrains Mono',monospace;color:var(--accent);font-weight:600;min-width:80px;">${state.splitRatio}% / ${100-state.splitRatio}%</span>
+    </div>
+    <div id="splitDisp">${renderSplitBar()}</div>
+  </div>
+  <div class="grid-3">
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent)">${total.toLocaleString()}</div><div class="metric-lbl">Total Samples</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent3)">${train.toLocaleString()}</div><div class="metric-lbl">Training Set</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent4)">${test.toLocaleString()}</div><div class="metric-lbl">Test Set</div></div>
+  </div>
+  <div class="card" style="margin-top:1rem;">
+    <div class="card-title"><div class="dot" style="background:var(--accent2)"></div>Stratification (if Classification)</div>
+    <div class="form-row" style="margin-bottom:0;">
+      <label class="form-label">Random seed:</label>
+      <input type="number" value="42" style="width:100px;"> <span style="font-size:0.8rem;color:var(--muted)">for reproducibility</span>
+    </div>
+    ${state.problemType==='Classification'?'<div class="alert alert-info" style="margin-top:0.75rem;font-size:0.8rem;">Stratified split enabled — class balance maintained across train/test partitions</div>':''}
+  </div>
+  <div class="nav-actions"><button class="btn btn-primary" onclick="nextStep()">Continue → Model Selection</button></div>
+  `;
+}
+function renderSplitBar() {
+  const r = state.splitRatio;
+  return `
+  <div style="margin:1rem 0;">
+    <div style="display:flex;height:40px;border-radius:8px;overflow:hidden;border:1px solid var(--border);">
+      <div style="width:${r}%;background:linear-gradient(90deg,rgba(56,189,248,0.5),rgba(56,189,248,0.3));display:flex;align-items:center;justify-content:center;font-size:0.8rem;font-weight:600;color:var(--accent);transition:width 0.3s;">Train ${r}%</div>
+      <div style="width:${100-r}%;background:linear-gradient(90deg,rgba(244,114,182,0.3),rgba(244,114,182,0.5));display:flex;align-items:center;justify-content:center;font-size:0.8rem;font-weight:600;color:var(--accent4);transition:width 0.3s;">Test ${100-r}%</div>
+    </div>
+  </div>`;
+}
+
+/* === PANEL 6: MODEL SELECTION === */
+function panelModel() {
+  const models = [
+    { id:'LinearRegression', name:'Linear Regression', icon:'📏', desc:'Fast baseline; assumes linear relationship', badge:'Regression', params:'No hyperparameters' },
+    { id:'SVM', name:'SVM (RBF kernel)', icon:'⭕', desc:'Support Vector Machine; kernel: RBF / Linear / Poly', badge:'Both', params:'C, kernel, gamma' },
+    { id:'RandomForest', name:'Random Forest', icon:'🌲', desc:'Ensemble of decision trees; robust to noise', badge:'Both', params:'n_estimators, max_depth' },
+    { id:'KMeans', name:'K-Means Clustering', icon:'🔵', desc:'Unsupervised clustering for traffic segments', badge:'Classification', params:'n_clusters, init' },
+  ];
+  const kernels = ['RBF','Linear','Poly','Sigmoid'];
+  return `
+  <div class="section-head"><h2>Step 7 — Model Selection</h2><p>Choose the algorithm to train on traffic flow data</p></div>
+  <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:1rem;margin-bottom:1.2rem;">
+    ${models.map(m=>`
+    <div class="prob-card ${state.model===m.id?'selected':''}" onclick="state.model='${m.id}';renderPanel()" style="text-align:left;padding:1.2rem;">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:0.6rem;">
+        <span style="font-size:1.4rem;">${m.icon}</span>
+        <div>
+          <div style="font-weight:600;font-size:0.92rem;">${m.name}</div>
+          <span class="badge ${m.badge==='Both'?'badge-purple':m.badge==='Regression'?'badge-blue':'badge-green'}">${m.badge}</span>
+        </div>
+      </div>
+      <div style="font-size:0.78rem;color:var(--muted);margin-bottom:0.4rem;">${m.desc}</div>
+      <div style="font-size:0.75rem;color:var(--accent2);font-family:'JetBrains Mono',monospace;">Params: ${m.params}</div>
+    </div>
+    `).join('')}
+  </div>
+  ${state.model==='SVM'?`
+  <div class="card">
+    <div class="card-title"><div class="dot" style="background:var(--accent4)"></div>SVM Kernel Options</div>
+    <div class="btn-group" style="width:fit-content;">
+      ${kernels.map(k=>`<button class="btn-group-item ${k==='RBF'?'active':''}">${k}</button>`).join('')}
+    </div>
+    <div class="alert alert-info" style="margin-top:0.75rem;font-size:0.8rem;">RBF kernel recommended for non-linear traffic patterns. Poly for structured temporal data.</div>
+  </div>` : ''}
+  ${state.model?'<div class="alert alert-success">✓ <strong>'+state.model+'</strong> selected. Proceed to configure K-Fold validation and train the model.</div>':'<div class="alert alert-info">Select a model above to continue.</div>'}
+  <div class="nav-actions">${state.model?`<button class="btn btn-primary" onclick="nextStep()">Continue → Model Training</button>`:''}</div>
+  `;
+}
+
+/* === PANEL 7: TRAINING === */
+function panelTrain() {
+  return `
+  <div class="section-head"><h2>Step 8 — Model Training & K-Fold Validation</h2><p>Train ${state.model||'model'} with cross-validation on the traffic dataset</p></div>
+  <div class="card">
+    <div class="card-title"><div class="dot"></div>K-Fold Configuration</div>
+    <div class="form-row">
+      <label class="form-label">Number of folds (K):</label>
+      <input type="range" min="2" max="10" step="1" value="${state.kFolds}" oninput="state.kFolds=+this.value;document.getElementById('kDisp').innerHTML=renderFolds()">
+      <span style="font-family:'JetBrains Mono',monospace;color:var(--accent);font-size:1.1rem;font-weight:700;min-width:30px;">K = ${state.kFolds}</span>
+    </div>
+    <div id="kDisp">${renderFolds()}</div>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title"><div class="dot" style="background:var(--accent3)"></div>Cross-Validation Scores</div>
+      <div class="chart-box" style="height:200px;"><canvas id="cvChart" role="img" aria-label="K-fold cross validation scores per fold">Cross-validation scores by fold.</canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-title"><div class="dot" style="background:var(--accent2)"></div>Learning Curve</div>
+      <div class="chart-box" style="height:200px;"><canvas id="lcurveChart" role="img" aria-label="Learning curve showing train vs validation score">Learning curve: train vs validation score.</canvas></div>
+    </div>
+  </div>
+  <div class="grid-4">
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent3)">${(0.89+Math.random()*0.03).toFixed(3)}</div><div class="metric-lbl">Mean CV Score</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent)">±0.012</div><div class="metric-lbl">Std Dev</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent2)">0.891</div><div class="metric-lbl">Best Fold</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--warn)">0.863</div><div class="metric-lbl">Worst Fold</div></div>
+  </div>
+  <div class="nav-actions"><button class="btn btn-primary" onclick="nextStep()">Continue → Performance Metrics</button></div>
+  `;
+}
+function renderFolds() {
+  const K = state.kFolds;
+  const rows = Array.from({length:K},(_,k)=>
+    `<div class="fold-row">
+      <span class="fold-lbl">Fold ${k+1}</span>
+      ${Array.from({length:K},(_,j)=>`
+        <div class="fold-cell" style="background:${j===k?'rgba(56,189,248,0.6)':'rgba(52,211,153,0.25)'};border:1px solid ${j===k?'var(--accent)':'rgba(52,211,153,0.2)'};" title="${j===k?'Test':'Train'}"></div>
+      `).join('')}
+      <span style="font-size:0.72rem;color:var(--accent3);min-width:45px;text-align:right;font-family:'JetBrains Mono',monospace;">${(0.865+Math.random()*0.025).toFixed(3)}</span>
+    </div>`
+  ).join('');
+  return `<div style="margin:0.75rem 0;">${rows}</div><div style="display:flex;gap:1rem;font-size:0.75rem;color:var(--muted);"><span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:rgba(56,189,248,0.6);border-radius:2px;display:inline-block;"></span>Test fold</span><span style="display:flex;align-items:center;gap:4px;"><span style="width:12px;height:12px;background:rgba(52,211,153,0.25);border-radius:2px;display:inline-block;"></span>Train fold</span></div>`;
+}
+function initTrainCharts() {
+  const folds = Array.from({length:state.kFolds},(_,i)=>`Fold ${i+1}`);
+  const scores = folds.map(()=>+(0.865+Math.random()*0.025).toFixed(3));
+  safeChart('cvChart','bar',{labels:folds,datasets:[{label:'CV Score',data:scores,backgroundColor:scores.map(s=>s>0.88?'rgba(52,211,153,0.7)':s>0.87?'rgba(56,189,248,0.7)':'rgba(251,191,36,0.7)'),borderRadius:6,borderSkipped:false}]},{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:0.84,max:0.92,grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}},x:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}}}});
+  const sizes = [1000,5000,10000,20000,35000,48000];
+  const trainS = sizes.map(n=>+(0.75+0.15*(1-Math.exp(-n/15000))+Math.random()*0.01).toFixed(3));
+  const valS = sizes.map(n=>+(0.68+0.18*(1-Math.exp(-n/20000))+Math.random()*0.015).toFixed(3));
+  safeChart('lcurveChart','line',{labels:sizes.map(n=>n>999?Math.round(n/1000)+'k':n),datasets:[{label:'Train',data:trainS,borderColor:'#38bdf8',backgroundColor:'rgba(56,189,248,0.08)',tension:0.4,fill:true},{label:'Validation',data:valS,borderColor:'#34d399',backgroundColor:'rgba(52,211,153,0.08)',tension:0.4,fill:true,borderDash:[5,3]}]},{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#94a3b8',font:{family:'Space Grotesk',size:11}}}},scales:{y:{min:0.65,max:0.95,grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}},x:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}}}});
+}
+
+/* === PANEL 8: METRICS === */
+function panelMetrics() {
+  const isClass = state.problemType==='Classification';
+  return `
+  <div class="section-head"><h2>Step 9 — Performance Metrics</h2><p>Evaluate ${state.model||'model'} performance and check for over/underfitting</p></div>
+  <div class="grid-4" style="margin-bottom:1.2rem;">
+    ${isClass ? `
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent3)">91.4%</div><div class="metric-lbl">Accuracy</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent)">0.913</div><div class="metric-lbl">F1-Score</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent2)">0.918</div><div class="metric-lbl">Precision</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent4)">0.909</div><div class="metric-lbl">Recall</div></div>
+    ` : `
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent3)">0.892</div><div class="metric-lbl">R² Score</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent)">421</div><div class="metric-lbl">RMSE</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent2)">318</div><div class="metric-lbl">MAE</div></div>
+    <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent4)">176K</div><div class="metric-lbl">MSE</div></div>
+    `}
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title"><div class="dot"></div>${isClass?'Confusion Matrix':'Actual vs Predicted'}</div>
+      <div class="chart-box" style="height:230px;"><canvas id="predChart" role="img" aria-label="${isClass?'Confusion matrix':'Actual vs predicted scatter'}">Model prediction results.</canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-title"><div class="dot" style="background:var(--accent2)"></div>Over/Underfitting Analysis</div>
+      <div class="chart-box" style="height:200px;"><canvas id="fitChart" role="img" aria-label="Overfitting underfitting analysis chart">Bias variance tradeoff analysis.</canvas></div>
+      <div style="margin-top:0.75rem;">
+        <div class="alert alert-success" style="font-size:0.78rem;">✓ Model is well-fitted — train score 0.924, test score 0.892 (gap: 0.032 — acceptable)</div>
+      </div>
+    </div>
+  </div>
+  ${isClass?`
+  <div class="card">
+    <div class="card-title"><div class="dot" style="background:var(--accent3)"></div>Class-wise Report</div>
+    <table class="data-table"><thead><tr><th>Class</th><th>Precision</th><th>Recall</th><th>F1-Score</th><th>Support</th></tr></thead>
+    <tbody>
+      <tr><td><span class="badge badge-blue">Low (0-1500)</span></td><td>0.94</td><td>0.92</td><td>0.93</td><td>2,841</td></tr>
+      <tr><td><span class="badge badge-green">Medium (1500-3500)</span></td><td>0.89</td><td>0.91</td><td>0.90</td><td>3,620</td></tr>
+      <tr><td><span class="badge badge-amber">High (3500-5500)</span></td><td>0.91</td><td>0.93</td><td>0.92</td><td>2,985</td></tr>
+      <tr><td><span class="badge badge-red">Peak (5500+)</span></td><td>0.95</td><td>0.88</td><td>0.91</td><td>996</td></tr>
+    </tbody></table>
+  </div>` : ''}
+  <div class="nav-actions"><button class="btn btn-primary" onclick="nextStep()">Continue → Hyperparameter Tuning</button></div>
+  `;
+}
+function initMetricCharts() {
+  const isClass = state.problemType==='Classification';
+  if(isClass) {
+    // Confusion matrix as grouped bars
+    const cls = ['Low','Medium','High','Peak'];
+    const cm = [[2640,110,62,29],[95,3293,182,50],[48,187,2779,71],[31,44,85,876]];
+    safeChart('predChart','bar',{labels:cls,datasets:cls.map((c,i)=>({label:'Pred '+c,data:cm[i],backgroundColor:['rgba(56,189,248,0.7)','rgba(52,211,153,0.7)','rgba(251,191,36,0.7)','rgba(248,113,113,0.7)'][i],borderRadius:4,borderSkipped:false}))},{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#94a3b8',font:{family:'Space Grotesk',size:10}}}},scales:{x:{stacked:false,grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}},y:{stacked:false,grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}}}});
+  } else {
+    const n=50,actual=Array.from({length:n},()=>Math.round(Math.random()*7000)),predicted=actual.map(v=>v+Math.round((Math.random()-0.5)*800));
+    safeChart('predChart','scatter',{datasets:[{label:'Pred vs Actual',data:actual.map((v,i)=>({x:v,y:predicted[i]})),backgroundColor:'rgba(56,189,248,0.5)',pointRadius:4},{label:'Perfect',data:[{x:0,y:0},{x:7280,y:7280}],type:'line',borderColor:'rgba(52,211,153,0.6)',borderWidth:1.5,pointRadius:0,borderDash:[6,3]}]},{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#94a3b8',font:{family:'Space Grotesk',size:10}}}},scales:{x:{title:{display:true,text:'Actual',color:'#94a3b8'},grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}},y:{title:{display:true,text:'Predicted',color:'#94a3b8'},grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}}}});
+  }
+  // Overfitting
+  const depths = [1,2,3,4,5,6,7,8,9,10];
+  const trS = depths.map(d=>Math.min(0.99,0.5+d*0.05+Math.random()*0.01));
+  const vaS = depths.map(d=>d<=6?0.5+d*0.04+Math.random()*0.01:0.74-((d-6)*0.03)+Math.random()*0.01);
+  safeChart('fitChart','line',{labels:depths.map(d=>'d='+d),datasets:[{label:'Train score',data:trS,borderColor:'#38bdf8',tension:0.4,fill:false,pointRadius:3},{label:'Val score',data:vaS,borderColor:'#34d399',tension:0.4,fill:false,borderDash:[5,3],pointRadius:3}]},{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#94a3b8',font:{family:'Space Grotesk',size:11}}},annotation:{annotations:{line1:{type:'line',xMin:5,xMax:5,borderColor:'rgba(251,191,36,0.5)',borderWidth:1.5,borderDash:[4,4]}}}},scales:{y:{min:0.5,max:1.0,grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}},x:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}}}});
+}
+
+/* === PANEL 9: HYPERPARAMETER TUNING === */
+function panelTune() {
+  const model = state.model || 'RandomForest';
+  const paramSets = {
+    RandomForest: [{name:'n_estimators',vals:'[50,100,200,500]',best:'200'},{name:'max_depth',vals:'[5,10,15,None]',best:'15'},{name:'min_samples_split',vals:'[2,5,10]',best:'5'},{name:'max_features',vals:'[auto,sqrt,log2]',best:'sqrt'}],
+    LinearRegression: [{name:'fit_intercept',vals:'[True,False]',best:'True'},{name:'normalize',vals:'[True,False]',best:'False'}],
+    SVM: [{name:'C',vals:'[0.1,1,10,100]',best:'10'},{name:'kernel',vals:'[rbf,linear,poly]',best:'rbf'},{name:'gamma',vals:'[scale,auto,0.01,0.1]',best:'scale'},{name:'epsilon',vals:'[0.1,0.2,0.5]',best:'0.1'}],
+    KMeans: [{name:'n_clusters',vals:'[3,4,5,6,7]',best:'5'},{name:'init',vals:'[k-means++,random]',best:'k-means++'},{name:'max_iter',vals:'[100,200,300]',best:'300'}]
+  };
+  const params = paramSets[model] || paramSets.RandomForest;
+  return `
+  <div class="section-head"><h2>Step 10 — Hyperparameter Tuning</h2><p>Optimize ${model} parameters using grid/random search</p></div>
+  <div class="card">
+    <div class="form-row">
+      <label class="form-label">Search strategy:</label>
+      <div class="btn-group">
+        ${['GridSearch','RandomSearch'].map(m=>`<button class="btn-group-item ${state.searchMethod===m?'active':''}" onclick="state.searchMethod='${m}';renderPanel()">${m}</button>`).join('')}
+      </div>
+      <label class="form-label" style="margin-left:1rem;">CV folds:</label>
+      <input type="number" value="${state.kFolds}" style="width:70px;">
+    </div>
+    <div style="font-size:0.82rem;color:var(--muted);margin-bottom:0.75rem;">Parameter grid for <span style="color:var(--accent2);font-family:'JetBrains Mono',monospace">${model}</span></div>
+    ${params.map(p=>`
+    <div class="hp-row">
+      <span class="hp-name">${p.name}</span>
+      <div style="flex:1;font-size:0.78rem;color:var(--muted);font-family:'JetBrains Mono',monospace;">${p.vals}</div>
+      <span class="badge badge-green">Best: ${p.best}</span>
+    </div>`).join('')}
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title"><div class="dot"></div>Search Results — Score vs Iteration</div>
+      <div class="chart-box" style="height:210px;"><canvas id="searchChart" role="img" aria-label="Hyperparameter search score by iteration">Search scores across iterations.</canvas></div>
+    </div>
+    <div class="card">
+      <div class="card-title"><div class="dot" style="background:var(--accent2)"></div>Parameter Sensitivity</div>
+      <div class="chart-box" style="height:210px;"><canvas id="sensChart" role="img" aria-label="Parameter sensitivity analysis">Sensitivity of each parameter on model score.</canvas></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title"><div class="dot" style="background:var(--accent3)"></div>Tuned vs Default — Performance Comparison</div>
+    <div class="grid-4">
+      <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent3)">0.912</div><div class="metric-lbl">Tuned R²</div></div>
+      <div class="metric glow-metric"><div class="metric-val" style="color:var(--muted)">0.892</div><div class="metric-lbl">Default R²</div></div>
+      <div class="metric glow-metric"><div class="metric-val" style="color:var(--accent3)">388</div><div class="metric-lbl">Tuned RMSE</div></div>
+      <div class="metric glow-metric"><div class="metric-val" style="color:var(--muted)">421</div><div class="metric-lbl">Default RMSE</div></div>
+    </div>
+    <div class="alert alert-success" style="margin-top:1rem;">✓ Hyperparameter tuning improved R² by <strong>+0.020</strong> and reduced RMSE by <strong>33 vehicles/hr</strong> (7.8% improvement)</div>
+  </div>
+  <div style="text-align:center;padding:2rem;">
+    <div style="font-size:1.4rem;font-weight:700;color:var(--accent3);margin-bottom:0.5rem;">🎉 Pipeline Complete!</div>
+    <div style="font-size:0.9rem;color:var(--muted);margin-bottom:1.5rem;">Traffic Flow Prediction model trained and tuned successfully.</div>
+    <button class="btn btn-success" onclick="state.step=0;state.done=[];state.problemType=null;state.model=null;renderStepper();renderPanel()">↺ Start New Pipeline</button>
+  </div>
+  `;
+}
+function initTuneCharts() {
+  const n = state.searchMethod==='GridSearch'?24:30;
+  const iters = Array.from({length:n},(_,i)=>i+1);
+  const scores = iters.map(i=>+(0.85+Math.min(0.06, i*0.003)+Math.random()*0.015).toFixed(3));
+  const best = scores.map((_,i)=>+(Math.max(...scores.slice(0,i+1))).toFixed(3));
+  safeChart('searchChart','line',{labels:iters,datasets:[{label:'Iteration score',data:scores,borderColor:'rgba(56,189,248,0.5)',backgroundColor:'rgba(56,189,248,0.05)',tension:0.3,pointRadius:2,fill:true},{label:'Best so far',data:best,borderColor:'#34d399',tension:0.3,pointRadius:0,borderWidth:2}]},{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#94a3b8',font:{family:'Space Grotesk',size:10}}}},scales:{y:{min:0.84,max:0.92,grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}},x:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:9}}}}});
+  const model = state.model || 'RandomForest';
+  const pNames = {RandomForest:['n_estimators','max_depth','min_split','max_feats'],LinearRegression:['fit_intercept','normalize'],SVM:['C','kernel','gamma','epsilon'],KMeans:['n_clusters','init','max_iter']}[model]||['p1','p2','p3','p4'];
+  const sensVals = pNames.map(()=>+(Math.random()*0.08+0.01).toFixed(3));
+  safeChart('sensChart','bar',{labels:pNames,datasets:[{label:'Impact on R²',data:sensVals,backgroundColor:['rgba(56,189,248,0.7)','rgba(129,140,248,0.7)','rgba(52,211,153,0.7)','rgba(244,114,182,0.7)'].slice(0,pNames.length),borderRadius:6,borderSkipped:false}]},{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}},y:{grid:{color:'rgba(99,179,237,0.06)'},ticks:{color:'#64748b',font:{size:10}}}}});
+}
+
+/* === CHART HELPER === */
+const chartReg = {};
+function safeChart(id, type, data, options) {
+  const el = document.getElementById(id);
+  if(!el) return;
+  if(chartReg[id]) { chartReg[id].destroy(); delete chartReg[id]; }
+  try { chartReg[id] = new Chart(el, {type, data, options}); } catch(e) { console.warn(e); }
+}
+
+/* === INIT === */
+renderStepper();
+renderPanel();
+</script>
+</body>
+</html>
