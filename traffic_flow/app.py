@@ -5,7 +5,12 @@ import streamlit.components.v1 as components
 st.set_page_config(page_title="Traffic Flow ML Pipeline", layout="wide")
 
 # Read your existing HTML file
-with open("index.html", "r", encoding="utf-8") as f:
+import os
+
+current_dir = os.path.dirname(__file__)
+html_path = os.path.join(current_dir, "index.html")
+
+with open(html_path, "r", encoding="utf-8") as f:
     html_content = f.read()
 
 # Display the HTML in Streamlit
